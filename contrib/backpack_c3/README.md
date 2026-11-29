@@ -23,6 +23,14 @@ Unlike the other three `-lr` branches, this one has no runtime web UI toggle
 LR is hardcoded on here; use the plain `timer-esp32c3-ble` branch instead if
 you need to bind a non-LR device.
 
+**Every outgoing packet also goes out once at the normal 1Mbps rate**, not
+just LR (`sendMSPViaEspnow()` in `TimerBackpack.cpp`), so a non-LR peer (e.g.
+an ESP8285 rapidFIRE backpack) still gets DVR/OSD/channel commands even
+though this device itself stays in LR. Waits for the normal-rate send's own
+ESP-NOW ack before sending the LR copy, since only one unacked packet can be
+in flight at a time — up to ~200ms of extra latency per packet in the worst
+case, usually a few ms in practice.
+
 A standalone Arduino sketch (not a PlatformIO environment of this repository),
 adapted from this project's `src/Timer_main.cpp`, for an **ESP32-C3** board.
 It is the timer backpack of the [Drone Scan Tool](https://github.com/FLORIANSV35/Drone-Scan-Tool)

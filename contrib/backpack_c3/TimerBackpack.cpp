@@ -264,6 +264,22 @@ static int sendMSPViaEspnow(mspPacket_t *packet) {
   uint8_t packetSize = msp.getTotalPacketSize(packet);
   uint8_t nowDataOutput[packetSize];
   if (!msp.convertToByteArray(packet, nowDataOutput)) return -1;
+
+  // LR is a different PHY modulation, not just a slower rate -- a peer
+  // without an -lr build (e.g. an ESP8285 rapidFIRE backpack, which has no
+  // LR support at all) can't decode an LR frame. Send once at the normal
+  // rate too so every bound peer gets this packet. ESP-NOW only allows one
+  // unacked packet in flight (see the comment above this function), so wait
+  // for this first send's own ack before firing the LR copy -- same
+  // blocking-wait pattern backpackSendOSD() already uses below.
+  espnowCTS = false;
+  esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_1M_L);
+  esp_now_send(sendAddress, nowDataOutput, packetSize);
+  uint32_t t0 = millis();
+  while (!espnowCTS && (millis() - t0) < 200) delay(1);
+  esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_LORA_500K);
+
+  espnowCTS = false;
   int err = esp_now_send(sendAddress, nowDataOutput, packetSize);
   ledBlip();
   return err;
