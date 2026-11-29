@@ -64,7 +64,7 @@ static const char *myHostname = "elrs_aat";
 static const char *wifi_ap_ssid = "ExpressLRS AAT Backpack";
 #elif defined(TARGET_VRX_BACKPACK)
 static const char *myHostname = "elrs_vrx";
-static const char *wifi_ap_ssid = "ExpressLRS VRx Backpack";
+static char wifi_ap_ssid[33]; // suffixed with a unique ID at AP start, see WIFI_AP case below
 #elif defined(TARGET_TX_BACKPACK)
 static const char *myHostname = "elrs_txbp";
 static char wifi_ap_ssid[33]; // will be set depending on wifiService
@@ -361,9 +361,33 @@ static void changeWifiMode(WiFiMode_t mode){
   changeMode = mode;
 }
 
+#if defined(TARGET_VRX_BACKPACK)
+// Every VRX backpack used to advertise the exact same SSID, so a client
+// (phone/laptop) that had ever joined one of them could apply cached
+// per-network settings (BSSID, IP lease) to a *different* physical device
+// also named "ExpressLRS VRx Backpack", producing flaky connect/disconnect
+// behaviour. Suffix with the same unique ID already used for the bind-group
+// MAC, like the TX backpack's SSID. Idempotent so it's cheap to call from
+// anywhere that's about to reference wifi_ap_ssid.
+static void ensureVrxApSsid()
+{
+  if (wifi_ap_ssid[0] == 0)
+  {
+    sprintf(wifi_ap_ssid, "ExpressLRS VRx Backpack %02X%02X%02X",
+      firmwareOptions.uid[3],
+      firmwareOptions.uid[4],
+      firmwareOptions.uid[5]
+    );
+  }
+}
+#endif
+
 static void WebUpdateAccessPoint(AsyncWebServerRequest *request)
 {
   DBGLN("Starting Access Point");
+#if defined(TARGET_VRX_BACKPACK)
+  ensureVrxApSsid();
+#endif
   String msg = String("Access Point starting, please connect to access point '") + wifi_ap_ssid + "' with password '" + wifi_ap_password + "'";
   sendResponse(request, msg);
   changeWifiMode(WIFI_AP);
@@ -425,6 +449,9 @@ static void WebUpdateForget(AsyncWebServerRequest *request)
   else {
     station_ssid[0] = 0;
     station_password[0] = 0;
+#if defined(TARGET_VRX_BACKPACK)
+    ensureVrxApSsid();
+#endif
     String msg = String("Home network forgotten, please connect to access point '") + wifi_ap_ssid + "' with password '" + wifi_ap_password + "'";
     sendResponse(request, msg);
     changeWifiMode(WIFI_AP);
@@ -868,6 +895,8 @@ static void HandleWebUpdate()
             firmwareOptions.uid[5]
           );
         }
+#elif defined(TARGET_VRX_BACKPACK)
+        ensureVrxApSsid();
 #endif
         WiFi.softAP(wifi_ap_ssid, wifi_ap_password);
         WiFi.scanNetworks(true);
