@@ -386,6 +386,20 @@ void sendMSPViaEspnow(mspPacket_t *packet)
     return;
   }
 
+#if defined(PLATFORM_ESP32)
+  // LR is a different PHY modulation, not just a slower rate -- a peer
+  // without an -lr build (e.g. an ESP8285 rapidFIRE backpack, which has no
+  // LR support at all) can't decode an LR frame. Send once at the normal
+  // rate too so every bound peer gets this packet regardless of whether
+  // it's on an -lr build, then restore the LR rate for the rest of this
+  // device's own traffic.
+  if (config.GetEspnowLR())
+  {
+    esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_1M_L);
+    esp_now_send(firmwareOptions.uid, (uint8_t *) &nowDataOutput, packetSize);
+    esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_LORA_500K);
+  }
+#endif
   esp_now_send(firmwareOptions.uid, (uint8_t *) &nowDataOutput, packetSize);
 }
 
