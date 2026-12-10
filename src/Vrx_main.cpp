@@ -133,6 +133,28 @@ void sendMSPViaEspnow(mspPacket_t *packet);
 void resetBootCounter();
 void SetupEspNow();
 
+#if defined(PLATFORM_ESP32)
+// Given by the ESP-NOW send callback once a frame has actually left the radio
+SemaphoreHandle_t espnowSendDone;
+
+void OnDataSent(const uint8_t * mac_addr, esp_now_send_status_t status)
+{
+  xSemaphoreGive(espnowSendDone);
+}
+
+// esp_now_send() only queues the frame, and the PHY rate is applied when it is
+// transmitted. Wait for it to go out before the caller changes the rate again.
+void sendEspnowAndWait(const uint8_t *destAddress, const uint8_t *data, uint8_t len)
+{
+  xSemaphoreTake(espnowSendDone, 0); // drop any stale completion
+  if (esp_now_send(destAddress, data, len) == ESP_OK)
+  {
+    // timeout so a lost callback can't stall the link to the goggles
+    xSemaphoreTake(espnowSendDone, pdMS_TO_TICKS(50));
+  }
+}
+#endif
+
 /////////////////////////////////////
 
 void RebootIntoWifi(wifi_service_t service = WIFI_SERVICE_UPDATE)
@@ -313,6 +335,9 @@ void SetupEspNow()
     #endif
 
     esp_now_register_recv_cb(OnDataRecv);
+    #if defined(PLATFORM_ESP32)
+      esp_now_register_send_cb(OnDataSent);
+    #endif
 }
 
 void SetSoftMACAddress()
@@ -389,18 +414,27 @@ void sendMSPViaEspnow(mspPacket_t *packet)
 #if defined(PLATFORM_ESP32)
   // LR is a different PHY modulation, not just a slower rate -- a peer
   // without an -lr build (e.g. an ESP8285 rapidFIRE backpack, which has no
-  // LR support at all) can't decode an LR frame. Send once at the normal
-  // rate too so every bound peer gets this packet regardless of whether
-  // it's on an -lr build, then restore the LR rate for the rest of this
-  // device's own traffic.
+  // LR support at all) can't decode an LR frame. Channel changes, DVR REC
+  // and binding are also sent at the normal rate so those peers get them;
+  // everything else goes out in LR only.
   if (config.GetEspnowLR())
   {
-    esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_1M_L);
-    esp_now_send(firmwareOptions.uid, (uint8_t *) &nowDataOutput, packetSize);
-    esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_LORA_500K);
+    if (packet->function == MSP_SET_VTX_CONFIG ||
+        packet->function == MSP_ELRS_BACKPACK_SET_RECORDING_STATE ||
+        packet->function == MSP_ELRS_BIND)
+    {
+      esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_1M_L);
+      sendEspnowAndWait(firmwareOptions.uid, nowDataOutput, packetSize);
+      esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_LORA_500K);
+    }
+    // LR-only packets wait too, so none is still queued at the next rate change
+    sendEspnowAndWait(firmwareOptions.uid, nowDataOutput, packetSize);
   }
+  else
 #endif
-  esp_now_send(firmwareOptions.uid, (uint8_t *) &nowDataOutput, packetSize);
+  {
+    esp_now_send(firmwareOptions.uid, (uint8_t *) &nowDataOutput, packetSize);
+  }
 }
 
 void resetBootCounter()
@@ -470,6 +504,10 @@ void setup()
     // If we're not on HDZ, init serial early for debug msgs
     // Otherwise, delay it till the end of setup
     Serial.begin(VRX_UART_BAUD);
+  #endif
+
+  #if defined(PLATFORM_ESP32)
+    espnowSendDone = xSemaphoreCreateBinary();
   #endif
 
   options_init();
