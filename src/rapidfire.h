@@ -6,7 +6,7 @@
 #define VRX_BOOT_DELAY  2000
 
 #define BIT_BANG_FREQ       1000
-#define SPAM_COUNT          3
+#define SPAM_COUNT          1       // repeating a band/channel cmd caused double beeps
 
 #define RF_API_DIR_GRTHAN   0x3E    // '>'
 #define RF_API_DIR_EQUAL    0x3D    // '='

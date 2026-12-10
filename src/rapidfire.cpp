@@ -110,7 +110,7 @@ Rapidfire::SendChannelCmd(uint8_t channel)
     cmd[3] = crc8(cmd, 4);          // reset byte 4 to crc
     cmd[4] = channel;               // assign channel to correct byte 5
 
-    // rapidfire sometimes misses pkts, so send each one 3x
+    // sent SPAM_COUNT times, see rapidfire.h
     for (int i = 0; i < SPAM_COUNT; i++)
     {
         SendSPI(cmd, 5);
@@ -175,7 +175,7 @@ Rapidfire::SendBandCmd(uint8_t band)
     cmd[3] = crc8(cmd, 4);          // reset byte 4 to crc
     cmd[4] = imrcBand;              // assign band to correct byte 5
 
-    // rapidfire sometimes misses pkts, so send each one 3x
+    // sent SPAM_COUNT times, see rapidfire.h
     for (int i = 0; i < SPAM_COUNT; i++)
     {
         SendSPI(cmd, 5);
